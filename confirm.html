@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Logistiq – Confirm Your Order</title>
+
+  <!-- Shared dark-mode styles -->
+  <link rel="stylesheet" href="css/styles.css" />
+
+  <!--
+    Leaflet 1.9 CSS — loaded before the map div exists so tiles render
+    correctly on first paint. No API key required.
+  -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+</head>
+<body>
+  <header class="app-header">
+    <span class="logo">📦 Logistiq</span>
+    <span class="tagline">Confirm your delivery details.</span>
+  </header>
+
+  <main class="confirm-page">
+
+    <!-- ── Order Summary ─────────────────────────────────────── -->
+    <section id="order-summary" class="card">
+      <h2>Your Order</h2>
+      <div id="order-details">
+        <p class="placeholder-text">Loading order details…</p>
+      </div>
+    </section>
+
+    <!-- ── Buyer Verification ─────────────────────────────────── -->
+    <section id="buyer-verify" class="card">
+      <h2>Verify Your Details</h2>
+
+      <label for="buyer-landmark">Landmark / Direction for Rider</label>
+      <input id="buyer-landmark" type="text"
+             placeholder="e.g. Beside the blue sari-sari store" />
+
+      <label for="buyer-phone">Mobile Number</label>
+      <input id="buyer-phone" type="tel" placeholder="09XXXXXXXXX" />
+
+      <label for="buyer-cod">COD Amount (₱)</label>
+      <input id="buyer-cod" type="number" placeholder="0.00" min="0" step="0.01" />
+
+      <!-- ── Map pin drop ──────────────────────────────────────
+           Leaflet mounts here. If Leaflet fails to load (offline /
+           CDN blocked) the .map-fallback message is shown instead.
+      ─────────────────────────────────────────────────────────── -->
+      <div class="map-section">
+        <div class="map-label-row">
+          <label>Drop Your Pin</label>
+          <button id="btn-geolocate" class="btn btn-secondary btn-sm" type="button">
+            📍 Use My Location
+          </button>
+        </div>
+
+        <!-- The actual Leaflet map container -->
+        <div id="map" class="map-container" role="application"
+             aria-label="Interactive delivery location map"></div>
+
+        <!-- Shown only when Leaflet fails to load -->
+        <div id="map-fallback" class="map-placeholder hidden">
+          🗺 Map unavailable offline — your landmark text above is enough.
+        </div>
+
+        <!-- Live lat/lng readout updated as the marker moves -->
+        <p id="pin-coords" class="pin-coords hidden" aria-live="polite"></p>
+      </div>
+
+      <button id="btn-confirm" class="btn btn-primary" type="button">
+        ✅ Confirm Order
+      </button>
+
+      <div id="confirm-feedback" aria-live="assertive"></div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    <span>Logistiq v0.3 · Brick 3</span>
+  </footer>
+
+
+  <!--
+    Leaflet JS — loaded with defer so it doesn't block first paint.
+    The module script below checks window.L before using it.
+  -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV/XN2GOFo="
+    crossorigin=""
+    defer
+  ></script>
+
+  <script type="module">
+    import { decodeHashToOrder, encodeOrderToHash } from './js/state.js';
+    import { STATUS }                               from './js/schema.js';
+
+    // ── Constants ───────────────────────────────────────────────
+    // Default map center: central Philippines (Visayas Sea)
+    const PH_CENTER = [12.0, 122.5];
+    const DEFAULT_ZOOM = 6;
+    const PIN_ZOOM     = 15;   // zoom used after a pin is placed
+
+    // ── Decode order from URL hash ───────────────────────────────
+    const order    = decodeHashToOrder(window.location.hash);
+    const detailsEl = document.getElementById('order-details');
+
+    if (!order) {
+      detailsEl.innerHTML =
+        '<p class="error-text">Invalid or missing order link. ' +
+        'Please ask your seller for a new link.</p>';
+      document.getElementById('buyer-verify').classList.add('hidden');
+    } else {
+      // ── Render order summary ──────────────────────────────────
+      const address = [order.purokSitio, order.barangay]
+        .filter(Boolean).join(', ') || '—';
+
+      detailsEl.innerHTML = `
+        <div class="detail-row">
+          <span class="label">Name</span>
+          <span class="value">${esc(order.buyerName) || '—'}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Address</span>
+          <span class="value">${esc(address)}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Items</span>
+          <span class="value">${
+            Array.isArray(order.items) && order.items.length
+              ? order.items.map(esc).join(', ')
+              : '—'
+          }</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">COD Amount</span>
+          <span class="value">${peso(order.codAmount)}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Status</span>
+          <span class="badge badge--${esc(order.status)}">${esc(order.status)}</span>
+        </div>
+      `;
+
+      // ── Pre-fill verification fields ──────────────────────────
+      document.getElementById('buyer-landmark').value = order.landmark  || '';
+      document.getElementById('buyer-phone').value    = order.phone     || '';
+      document.getElementById('buyer-cod').value      = order.codAmount || '';
+
+      // ── Map initialisation (runs after Leaflet script loads) ──
+      // Leaflet is loaded with `defer` so it may not be ready yet
+      // when this module executes. We wait for DOMContentLoaded +
+      // a rAF tick to ensure window.L is defined.
+      let map    = null;   // Leaflet map instance
+      let marker = null;   // Draggable pin
+      let currentLat = order.lat  ?? null;
+      let currentLng = order.lng  ?? null;
+
+      function initMap() {
+        // Guard: if Leaflet didn't load (CDN blocked, offline) show fallback
+        if (typeof window.L === 'undefined') {
+          document.getElementById('map').classList.add('hidden');
+          document.getElementById('map-fallback').classList.remove('hidden');
+          return;
+        }
+
+        const L = window.L;
+
+        // Centre on existing pin if we have one, otherwise PH default
+        const center = (currentLat !== null && currentLng !== null)
+          ? [currentLat, currentLng]
+          : PH_CENTER;
+        const zoom   = (currentLat !== null) ? PIN_ZOOM : DEFAULT_ZOOM;
+
+        map = L.map('map', {
+          center,
+          zoom,
+          // Slightly tighter tap tolerance for mobile
+          tapTolerance: 15,
+        });
+
+        // OpenStreetMap tile layer — free, no key
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution:
+            '© <a href="https://www.openstreetmap.org/copyright"' +
+            ' target="_blank">OpenStreetMap</a> contributors',
+        }).addTo(map);
+
+        // Custom dark-tinted marker icon (uses Leaflet's default SVG
+        // so no extra assets needed)
+        const pinIcon = L.divIcon({
+          className: 'lq-pin-icon',
+          html: '<div class="lq-pin-dot"></div>',
+          iconSize:   [32, 32],
+          iconAnchor: [16, 32],
+          popupAnchor:[0, -34],
+        });
+
+        // Place marker if we already have coords
+        if (currentLat !== null && currentLng !== null) {
+          marker = L.marker([currentLat, currentLng], {
+            icon:      pinIcon,
+            draggable: true,
+            title:     'Drag to adjust your location',
+          }).addTo(map)
+            .bindPopup('📍 Your delivery location')
+            .openPopup();
+
+          updateCoordsDisplay(currentLat, currentLng);
+          marker.on('dragend', onMarkerMove);
+        }
+
+        // Tap / click on map → place or move marker
+        map.on('click', (e) => {
+          const { lat, lng } = e.latlng;
+          placeMarker(lat, lng, pinIcon);
+        });
+
+        // Handle tile load errors gracefully (no crash, just empty tiles)
+        map.on('tileerror', () => {
+          // Tiles silently fail — the marker and form still work
+        });
+      }
+
+      function placeMarker(lat, lng, icon) {
+        const L = window.L;
+        if (!icon) {
+          icon = L.divIcon({
+            className: 'lq-pin-icon',
+            html: '<div class="lq-pin-dot"></div>',
+            iconSize:   [32, 32],
+            iconAnchor: [16, 32],
+          });
+        }
+
+        if (marker) {
+          marker.setLatLng([lat, lng]);
+        } else {
+          marker = L.marker([lat, lng], {
+            icon,
+            draggable: true,
+            title:     'Drag to adjust your location',
+          }).addTo(map)
+            .bindPopup('📍 Your delivery location')
+            .openPopup();
+
+          marker.on('dragend', onMarkerMove);
+        }
+
+        currentLat = lat;
+        currentLng = lng;
+        updateCoordsDisplay(lat, lng);
+      }
+
+      function onMarkerMove(e) {
+        const { lat, lng } = e.target.getLatLng();
+        currentLat = lat;
+        currentLng = lng;
+        updateCoordsDisplay(lat, lng);
+      }
+
+      function updateCoordsDisplay(lat, lng) {
+        const el = document.getElementById('pin-coords');
+        el.textContent =
+          `📍 ${lat.toFixed(6)}, ${lng.toFixed(6)} — ` +
+          'tap map to adjust';
+        el.classList.remove('hidden');
+      }
+
+      // ── Geolocation button ──────────────────────────────────
+      document.getElementById('btn-geolocate').addEventListener('click', () => {
+        const btn = document.getElementById('btn-geolocate');
+
+        if (!navigator.geolocation) {
+          btn.textContent = '❌ Not supported';
+          return;
+        }
+
+        btn.textContent  = '…locating';
+        btn.disabled     = true;
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            btn.textContent = '📍 Use My Location';
+            btn.disabled    = false;
+
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+
+            if (map) {
+              map.setView([lat, lng], PIN_ZOOM);
+              placeMarker(lat, lng);
+            } else {
+              // Map not loaded (offline) — just store coords
+              currentLat = lat;
+              currentLng = lng;
+              updateCoordsDisplay(lat, lng);
+            }
+          },
+          (err) => {
+            btn.textContent = '📍 Use My Location';
+            btn.disabled    = false;
+
+            // err.code: 1 = PERMISSION_DENIED, 2 = UNAVAILABLE, 3 = TIMEOUT
+            const msgs = {
+              1: 'Location access denied — please allow it in browser settings.',
+              2: 'Location unavailable. Check your signal.',
+              3: 'Location request timed out. Try again.',
+            };
+            showFeedback(msgs[err.code] || 'Could not get location.', 'error');
+          },
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      });
+
+      // ── Confirm button ───────────────────────────────────────
+      document.getElementById('btn-confirm').addEventListener('click', () => {
+        const landmark  = document.getElementById('buyer-landmark').value.trim();
+        const phone     = document.getElementById('buyer-phone').value.trim();
+        const codAmount = parseFloat(document.getElementById('buyer-cod').value)
+                          || order.codAmount;
+
+        const updated = {
+          ...order,
+          landmark,
+          phone,
+          codAmount,
+          lat:    currentLat,
+          lng:    currentLng,
+          status: STATUS.CONFIRMED,
+        };
+
+        const updatedHash = encodeOrderToHash(updated);
+        const returnUrl   =
+          window.location.origin +
+          window.location.pathname +
+          updatedHash;
+
+        const hasPin = currentLat !== null && currentLng !== null;
+
+        document.getElementById('confirm-feedback').innerHTML = `
+          <div class="confirm-success-box">
+            <p class="success-text">
+              ✅ Order confirmed${hasPin ? ' with pin 📍' : ''}!
+            </p>
+            ${hasPin ? `
+              <p class="pin-summary">
+                Pin: ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)}
+                &nbsp;·&nbsp;
+                <a class="gmaps-link"
+                   href="https://www.google.com/maps?q=${currentLat},${currentLng}"
+                   target="_blank" rel="noopener">
+                  Open in Google Maps ↗
+                </a>
+              </p>` : ''}
+            <p class="confirm-instruction">
+              Send this link back to your seller:
+            </p>
+            <code class="hash-link confirm-hash" id="confirm-return-link"
+                  title="Tap to copy">${esc(returnUrl)}</code>
+            <div class="confirm-copy-row">
+              <button id="btn-copy-return" class="btn btn-secondary btn-sm">
+                📋 Copy Link
+              </button>
+              <span id="confirm-copy-fb" class="copy-feedback" aria-live="polite"></span>
+            </div>
+          </div>
+        `;
+
+        // Wire up copy button after injecting HTML
+        document.getElementById('btn-copy-return').addEventListener('click', () => {
+          copyText(returnUrl,
+            document.getElementById('confirm-copy-fb'));
+        });
+
+        // Clicking the hash also copies
+        document.getElementById('confirm-return-link').addEventListener('click', () => {
+          copyText(returnUrl,
+            document.getElementById('confirm-copy-fb'));
+        });
+
+        // Scroll feedback into view on mobile
+        document.getElementById('confirm-feedback')
+          .scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+
+      // Start the map — wait until Leaflet's defer script has parsed
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () =>
+          requestAnimationFrame(initMap)
+        );
+      } else {
+        // DOMContentLoaded already fired (module runs after parse)
+        requestAnimationFrame(() => requestAnimationFrame(initMap));
+      }
+    } // end: if (order)
+
+    // ── Helpers ──────────────────────────────────────────────────
+    function esc(str) {
+      if (str == null) return '';
+      return String(str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function peso(n) {
+      return '₱' + Number(n || 0).toLocaleString('en-PH', {
+        minimumFractionDigits: 2, maximumFractionDigits: 2,
+      });
+    }
+
+    function showFeedback(msg, type = 'error') {
+      const el = document.getElementById('confirm-feedback');
+      el.innerHTML =
+        `<p class="${type === 'error' ? 'error-text' : 'success-text'}">${esc(msg)}</p>`;
+    }
+
+    async function copyText(text, feedbackEl) {
+      try {
+        await navigator.clipboard.writeText(text);
+        feedbackEl.textContent = '✅ Copied!';
+      } catch {
+        feedbackEl.textContent = 'Copy manually ↑';
+      }
+      setTimeout(() => { feedbackEl.textContent = ''; }, 2500);
+    }
+
+  </script>
+</body>
+</html>
