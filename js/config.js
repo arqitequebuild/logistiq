@@ -21,8 +21,8 @@
  */
 
 // ── Fill these in to enable Supabase ─────────────────────────
-export const SUPABASE_URL      = '';   // e.g. 'https://xyzxyz.supabase.co'
-export const SUPABASE_ANON_KEY = '';   // e.g. 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+export const SUPABASE_URL      = 'https://inspegdjevgfeaczorqa.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_0oWblt2SU85FLSIcX-q4Vw_S-lNDtB1';
 
 /**
  * True only when both credentials are present.
