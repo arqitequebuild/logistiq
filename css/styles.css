@@ -117,10 +117,14 @@ body {
   flex-direction: column;
   gap: var(--space-6);
   padding: var(--space-6) var(--space-4);
-  max-width: 900px;
+  max-width: 1220px;
   width: 100%;
   margin: 0 auto;
   flex: 1;
+}
+
+.confirm-page {
+  max-width: 900px;
 }
 
 /* Two-column grid on wider screens */
@@ -251,19 +255,20 @@ label {
 .order-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 
 .order-table th {
   text-align: left;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   color: var(--color-text-muted);
   border-bottom: 1px solid var(--color-border);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .order-table td {
-  padding: var(--space-3);
+  padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
@@ -484,21 +489,22 @@ label {
   padding: var(--space-1) var(--space-3);
 }
 
-/* Horizontal scroll wrapper for wide tables on mobile */
+/* Horizontal scroll wrapper for wide tables on narrow screens */
 .table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-md);
 }
 
-/* Column widths */
-.col-name    { min-width: 120px; }
-.col-phone   { min-width: 110px; white-space: nowrap; }
-.col-address { min-width: 160px; max-width: 220px; }
-.col-cod     { min-width: 80px;  white-space: nowrap; }
-.col-items   { min-width: 160px; max-width: 240px; }
-.col-status  { min-width: 100px; }
-.col-actions { min-width: 130px; white-space: nowrap; }
+/* Column widths — sized to fit cleanly without desktop scrolling */
+.col-name    { min-width: 100px; max-width: 140px; }
+.col-phone   { min-width: 96px;  white-space: nowrap; }
+.col-address { min-width: 120px; max-width: 175px; }
+.col-cod     { min-width: 68px;  white-space: nowrap; }
+.col-items   { min-width: 120px; max-width: 185px; }
+.col-pin     { min-width: 52px;  text-align: center; white-space: nowrap; }
+.col-status  { min-width: 92px;  white-space: nowrap; }
+.col-actions { min-width: 104px; white-space: nowrap; }
 
 /* Truncate long text in address / items cells */
 .col-address span,
@@ -530,7 +536,7 @@ label {
   font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2);
   border-radius: 999px;
   background-image: none; /* remove default arrow */
 }
@@ -540,6 +546,8 @@ label {
   display: flex;
   justify-content: flex-end;
   padding-top: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* Export button row */
@@ -686,9 +694,6 @@ label {
   font-family: var(--font-mono);
   padding: var(--space-1) 0;
 }
-
-/* ── Batch table Pin column ────────────────────────────────── */
-.col-pin { min-width: 64px; text-align: center; }
 
 /* Google Maps links (used in both confirm.html and index.html) */
 .gmaps-link {
@@ -1031,24 +1036,9 @@ label {
   box-shadow: 0 2px 6px rgba(0,0,0,0.5);
 }
 
-/* Counter-rotate the number so it reads upright */
-.lq-stop-pin span,
-.lq-stop-pin {
-  /* The number is a direct text node so we counter-rotate the whole element
-     by wrapping text in a pseudo-element isn't possible — we set the number
-     via innerHTML and rotate the inner text with a nested div in JS if needed.
-     For now the slight tilt is acceptable on mobile. */
-}
-
 .lq-stop-pin--done {
   background: var(--color-text-muted);
   border-color: rgba(255,255,255,0.4);
-}
-
-/* ── Rider link in batch actions bar ──────────────────────── */
-.batch-actions {
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 /* ── Realtime indicator ────────────────────────────────────── */
