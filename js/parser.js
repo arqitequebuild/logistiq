@@ -14,7 +14,8 @@
  *    remaining lines are cleaner for heuristic extraction.
  * 3. Extract phone, COD, barangay, purok from the cleaned text.
  * 4. Treat the first non-empty line that survived as the buyer name.
- * 5. Treat anything left over that looks like a product as items.
+ * 5. Treat anything left over that looks like a product as items
+ *    (explicitly excluding the extracted buyer name).
  */
 
 import { createOrder } from './schema.js';
@@ -75,7 +76,7 @@ const RX_LABEL_PUROK = /(?:^|\n)\s*(?:purok|prk|sitio|zone|street|st)\s*[:：]\s
 const RX_LABEL_LANDMARK = /(?:^|\n)\s*(?:landmark|direction[s]?|directions|paano pumunta|near|malapit)\s*[:：]\s*(.+)/i;
 
 // "COD: ₱350" / "bayad: 480" / "Total: PHP 1200"
-const RX_LABEL_COD = /(?:^|\n)\s*(?:cod|bayad|total|amount|presyo|cash)\s*[:：]?\s*[₱pP]?[hH][pP]?\s*([\d,]+(?:\.\d{1,2})?)/i;
+const RX_LABEL_COD = /(?:^|\n)\s*(?:cod|bayad|total|amount|presyo|cash)\s*[:：]?\s*[₱pP]?[hH]?[pP]?\s*([\d,]+(?:\.\d{1,2})?)/i;
 
 // "Item: ..." / "Order: ..." / "Items: ..."
 const RX_LABEL_ITEM = /(?:^|\n)\s*(?:item[s]?|order[s]?)\s*[:：]\s*(.+)/gi;
@@ -111,8 +112,7 @@ const RX_COD_INLINE = /(?:₱|php|piso|peso|cod)\s*([\d,]+(?:\.\d{1,2})?)|(\b[\d
 /**
  * Lines that are almost certainly item descriptions:
  * starts with a digit-quantity ("2 pcs", "1x", "3 "), or contains
- * size indicators (S/M/L/XL/XXL, size \d+), or color words.
- * Used as a last-pass heuristic — not perfect, but useful.
+ * size indicators (S/M/L/XL/XXL, size \d+).
  */
 const RX_ITEM_LINE = /^\s*(?:\d+\s*(?:x|pcs?|pairs?|sets?|pc)?\s+.{3,}|.{3,}\s+(?:xs|s|m|l|xl|xxl|xxxl|\bsize\s*\d+))/i;
 
@@ -129,7 +129,6 @@ const RX_ITEM_LINE = /^\s*(?:\d+\s*(?:x|pcs?|pairs?|sets?|pc)?\s+.{3,}|.{3,}\s+(
  * @returns {string}  09XXXXXXXXX or the cleaned raw if pattern fails.
  */
 export function normalizePhone(raw) {
-  // Strip everything that isn't a digit
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('63') && digits.length === 12) {
     digits = '0' + digits.slice(2);  // 639XXXXXXXXX → 09XXXXXXXXX
@@ -147,13 +146,11 @@ export function normalizePhone(raw) {
  * @returns {string}  09XXXXXXXXX or ''.
  */
 export function extractPhone(text) {
-  // Try labeled field first
   const labeled = text.match(RX_LABEL_PHONE);
   if (labeled) {
     const candidate = labeled[1].trim();
     return normalizePhone(candidate);
   }
-  // Fall back to inline regex scan
   const matches = text.match(RX_PHONE);
   if (matches && matches.length > 0) {
     return normalizePhone(matches[0]);
@@ -170,19 +167,16 @@ export function extractPhone(text) {
  * @returns {string}
  */
 export function extractBuyerName(text) {
-  // Try labeled field first
   const labeled = text.match(RX_LABEL_NAME);
   if (labeled) return labeled[1].trim();
 
-  // Walk lines, skip anything that looks like phone / address / COD
   const lines = text.split(/\n|,/).map(l => l.trim()).filter(Boolean);
   for (const line of lines) {
-    if (RX_PHONE.test(line))                            { RX_PHONE.lastIndex = 0; continue; }
     RX_PHONE.lastIndex = 0;
+    if (RX_PHONE.test(line))                            { RX_PHONE.lastIndex = 0; continue; }
     if (/\b(?:brgy|barangay|bgy|bgry|purok|prk|sitio|zone|landmark)\b/i.test(line)) continue;
     if (/(?:₱|php|piso|cod|bayad)/i.test(line))        continue;
-    if (/^\d/.test(line))                               continue; // starts with digit → likely item or number
-    // Looks like a name if it has at least two word-characters and no special chars
+    if (/^\d/.test(line))                               continue;
     if (/^[A-Za-zÀ-ÿ\s.'-]{3,}$/.test(line) && line.split(/\s+/).length >= 2) {
       return titleCase(line);
     }
@@ -197,13 +191,10 @@ export function extractBuyerName(text) {
  * @returns {string}
  */
 export function extractBarangay(text) {
-  // Labeled: "Barangay: Tabuc Poniente"
   const labeled = text.match(RX_LABEL_BARANGAY);
   if (labeled) {
-    // The value might contain purok info too — take up to the first comma/newline
     return labeled[1].split(/[,\n]/)[0].trim();
   }
-  // Inline: "Brgy Poblacion"
   const inline = text.match(RX_BARANGAY_INLINE);
   if (inline) return inline[1].trim();
   return '';
@@ -216,10 +207,8 @@ export function extractBarangay(text) {
  * @returns {string}
  */
 export function extractPurokSitio(text) {
-  // Labeled
   const labeled = text.match(RX_LABEL_PUROK);
   if (labeled) return labeled[1].split(/[,\n]/)[0].trim();
-  // Inline
   const inline = text.match(RX_PUROK_INLINE);
   if (inline) return `${inline[0].split(/\s+/)[0]} ${inline[1]}`.trim();
   return '';
@@ -245,14 +234,11 @@ export function extractLandmark(text) {
  * @returns {number}  Parsed float, or 0.
  */
 export function extractCOD(text) {
-  // Labeled: "COD: ₱350" / "bayad: 480"
   const labeled = text.match(RX_LABEL_COD);
   if (labeled) {
     return parsePeso(labeled[1]);
   }
 
-  // Inline scan – collect all matches, pick the largest
-  // (sellers sometimes write "P350" and "total 350"; we want the most prominent)
   RX_COD_INLINE.lastIndex = 0;
   const amounts = [];
   let m;
@@ -267,13 +253,15 @@ export function extractCOD(text) {
 
 /**
  * Extracts labeled item lines ("Item: X") and heuristic item lines
- * (quantity patterns, size keywords).
+ * (quantity patterns, size keywords), skipping the buyer's name.
  *
  * @param {string} text
+ * @param {string} [buyerName='']
  * @returns {string[]}
  */
-export function extractItems(text) {
+export function extractItems(text, buyerName = '') {
   const items = new Set();
+  const normalizedBuyer = buyerName.trim().toLowerCase();
 
   // 1. Explicitly labeled lines
   RX_LABEL_ITEM.lastIndex = 0;
@@ -287,9 +275,11 @@ export function extractItems(text) {
   const lines = text.split(/\n|,/).map(l => l.trim()).filter(Boolean);
   for (const line of lines) {
     if (items.has(line)) continue;
+    // Never include the extracted buyer name as an item
+    if (normalizedBuyer && line.toLowerCase() === normalizedBuyer) continue;
     // Skip lines claimed by other extractors
-    if (RX_PHONE.test(line))                                           { RX_PHONE.lastIndex = 0; continue; }
     RX_PHONE.lastIndex = 0;
+    if (RX_PHONE.test(line))                                           { RX_PHONE.lastIndex = 0; continue; }
     if (/\b(?:brgy|barangay|bgy|bgry|purok|prk|sitio|zone|landmark)\b/i.test(line)) continue;
     if (/(?:₱|php|piso|cod|bayad|bayaran)/i.test(line))               continue;
     if (RX_LABEL_NAME.test(line) || RX_LABEL_PHONE.test(line))        continue;
@@ -323,15 +313,16 @@ export function parseOrderText(rawText) {
 
   // Normalize line endings and collapse excessive blank lines
   const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  const buyerName = extractBuyerName(text);
 
   return createOrder({
-    buyerName:  extractBuyerName(text),
+    buyerName,
     phone:      extractPhone(text),
     barangay:   extractBarangay(text),
     purokSitio: extractPurokSitio(text),
     landmark:   extractLandmark(text),
     codAmount:  extractCOD(text),
-    items:      extractItems(text),
+    items:      extractItems(text, buyerName),
     // id, status, lat, lng, createdAt get schema defaults
   });
 }
