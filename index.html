@@ -10,6 +10,27 @@
   <header class="app-header">
     <span class="logo">📦 Logistiq</span>
     <span class="tagline">Last-mile, simplified.</span>
+
+    <!-- ── Auth bar (Brick 5) ─────────────────────────────────
+         Shown only when USE_SUPABASE is true.
+         Rendered / hidden by onAuthChange() in the module below.
+    ─────────────────────────────────────────────────────────── -->
+    <div id="auth-bar" class="auth-bar hidden">
+      <!-- Signed-out state -->
+      <div id="auth-signed-out" class="auth-signed-out">
+        <input id="auth-email"    type="email"    class="auth-input" placeholder="Email" autocomplete="email" />
+        <input id="auth-password" type="password" class="auth-input" placeholder="Password" autocomplete="current-password" />
+        <button id="btn-sign-in"    class="btn btn-primary btn-sm">Sign In</button>
+        <button id="btn-magic-link" class="btn btn-ghost btn-sm"    title="Send magic-link email">✉ Magic Link</button>
+        <span id="auth-error" class="auth-error" aria-live="polite"></span>
+      </div>
+      <!-- Signed-in state -->
+      <div id="auth-signed-in" class="auth-signed-in hidden">
+        <span id="auth-user-email" class="auth-user-label"></span>
+        <select id="branch-select" class="auth-branch-select select-input" aria-label="Active branch"></select>
+        <button id="btn-sign-out" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </div>
   </header>
 
   <main class="dashboard">
@@ -156,7 +177,7 @@
   </main>
 
   <footer class="app-footer">
-    <span>Logistiq v0.4 · Brick 4</span>
+    <span>Logistiq v0.5 · Brick 5</span>
   </footer>
 
 
@@ -175,6 +196,16 @@
     } from './js/state.js';
     import { exportCSV, printManifest }      from './js/export.js';
     import { USE_SUPABASE }                  from './js/config.js';
+    import {
+      initAuth,
+      signInWithPassword, sendMagicLink, signOut,
+      getActiveBranchId, setActiveBranchId,
+    } from './js/auth.js';
+
+    // ── Active branch (threaded into every Supabase write) ────
+    // getActiveBranchId() is called at the moment of each operation
+    // so branch switches take effect immediately without page reload.
+    const branchId = () => getActiveBranchId();
 
     // ── Helpers ───────────────────────────────────────────────
     function esc(str) {
@@ -240,6 +271,97 @@
     const realtimeIndicator  = document.getElementById('realtime-indicator');
     const rtLabel            = document.getElementById('rt-label');
 
+    // ── Auth bar DOM refs (Brick 5) ───────────────────────────
+    const authBar         = document.getElementById('auth-bar');
+    const authSignedOut   = document.getElementById('auth-signed-out');
+    const authSignedIn    = document.getElementById('auth-signed-in');
+    const authEmailInput  = document.getElementById('auth-email');
+    const authPassInput   = document.getElementById('auth-password');
+    const btnSignIn       = document.getElementById('btn-sign-in');
+    const btnMagicLink    = document.getElementById('btn-magic-link');
+    const authError       = document.getElementById('auth-error');
+    const authUserLabel   = document.getElementById('auth-user-email');
+    const branchSelect    = document.getElementById('branch-select');
+    const btnSignOut      = document.getElementById('btn-sign-out');
+
+    // ── Auth change handler ───────────────────────────────────
+    // Fired by auth.js whenever the session or active branch changes.
+    function onAuthChange(e) {
+      const { user, branches, activeBranchId } = e.detail;
+
+      if (!USE_SUPABASE) {
+        authBar.classList.add('hidden');
+        return;
+      }
+
+      authBar.classList.remove('hidden');
+
+      if (user) {
+        // Signed in
+        authSignedOut.classList.add('hidden');
+        authSignedIn.classList.remove('hidden');
+        authUserLabel.textContent = user.email ?? '';
+
+        // Rebuild branch dropdown
+        branchSelect.innerHTML = branches.length
+          ? branches.map(b =>
+              `<option value="${esc(b.id)}" ${b.id === activeBranchId ? 'selected' : ''}>
+                ${esc(b.name)}
+              </option>`).join('')
+          : `<option value="${esc(activeBranchId)}">${esc(activeBranchId)}</option>`;
+
+      } else {
+        // Signed out
+        authSignedIn.classList.add('hidden');
+        authSignedOut.classList.remove('hidden');
+      }
+
+      // Re-render batch under the new branch scope
+      renderBatch();
+    }
+
+    document.addEventListener('lq:authchange', onAuthChange);
+
+    // ── Auth button handlers ──────────────────────────────────
+    btnSignIn.addEventListener('click', async () => {
+      const email = authEmailInput.value.trim();
+      const pass  = authPassInput.value;
+      if (!email || !pass) { authError.textContent = 'Enter email and password.'; return; }
+      btnSignIn.disabled = true;
+      authError.textContent = '';
+      const { error } = await signInWithPassword(email, pass);
+      btnSignIn.disabled = false;
+      if (error) authError.textContent = error;
+    });
+
+    // Allow Enter key in password field to trigger sign-in
+    authPassInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') btnSignIn.click();
+    });
+
+    btnMagicLink.addEventListener('click', async () => {
+      const email = authEmailInput.value.trim();
+      if (!email) { authError.textContent = 'Enter your email first.'; return; }
+      btnMagicLink.disabled = true;
+      authError.textContent = '';
+      const { error } = await sendMagicLink(email);
+      btnMagicLink.disabled = false;
+      authError.textContent = error
+        ? error
+        : '✉ Check your email for the magic link.';
+    });
+
+    btnSignOut.addEventListener('click', async () => {
+      await signOut();
+      // onAuthChange fires automatically via lq:authchange
+    });
+
+    // Branch selector
+    branchSelect.addEventListener('change', () => {
+      setActiveBranchId(branchSelect.value);
+      // onAuthChange re-fires via lq:authchange → renderBatch() runs
+    });
+
     // ── Sample dropdown ───────────────────────────────────────
     SAMPLE_ORDERS.forEach((s, i) => {
       const opt = document.createElement('option');
@@ -296,7 +418,7 @@
         return;
       }
       const order = parseOrderText(raw);
-      addOrderToBatch(order);
+      addOrderToBatch(order, branchId());
       renderBatch();
       textarea.value = '';
       parsePreview.classList.add('hidden');
@@ -379,7 +501,7 @@
       };
 
       batch[idx] = merged;
-      saveBatch(batch);
+      saveBatch(batch, branchId());
       renderBatch();
 
       const hasPin = merged.lat !== null && merged.lng !== null;
@@ -494,7 +616,7 @@
           const order = batch.find(o => o.id === id);
           if (!order) return;
           order.status = e.target.value;
-          updateOrderInBatch(order);
+          updateOrderInBatch(order, branchId());
           e.target.className = `status-select badge badge--${order.status}`;
         });
       });
@@ -514,7 +636,7 @@
         btn.addEventListener('click', e => {
           const id      = e.currentTarget.dataset.id;
           const updated = loadBatch().filter(o => o.id !== id);
-          saveBatch(updated);
+          saveBatch(updated, branchId());
           renderBatch();
         });
       });
@@ -583,13 +705,13 @@
 
       try {
         const batchId = getBatchId();
-        unsubscribeRealtime = await subscribeToOrderUpdates(batchId, (updated) => {
+        unsubscribeRealtime = await subscribeToOrderUpdates(batchId, branchId(), (updated) => {
           // Merge rider's status update into our batch
           const batch = loadBatch();
           const idx   = batch.findIndex(o => o.id === updated.id);
           if (idx !== -1) {
             batch[idx].status = updated.status;
-            saveBatch(batch);
+            saveBatch(batch, branchId());
             renderBatch();
           }
         });
@@ -611,7 +733,9 @@
     btnPrintManifest.addEventListener('click',() => printManifest(loadBatch()));
 
     // ── Bootstrap ─────────────────────────────────────────────
-    renderBatch();
+    // initAuth() fires lq:authchange → onAuthChange() → renderBatch()
+    // so we do NOT call renderBatch() directly here.
+    initAuth();
     startRealtimeIfEnabled();
 
   </script>

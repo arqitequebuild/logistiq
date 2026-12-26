@@ -1066,7 +1066,91 @@ label {
   50%       { opacity: 0.4; transform: scale(0.7); }
 }
 
-/* ── 16. Print Styles ──────────────────────────────────────── */
+/* ── 17. Brick 5 – Auth Bar & Branch Selector ─────────────── */
+
+/* Auth bar lives in the header, right-aligned */
+.auth-bar {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+
+.auth-signed-out {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.auth-signed-in {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Compact text inputs inside the header */
+.auth-input {
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  padding: var(--space-2) var(--space-3);
+  width: 140px;
+  transition: border-color 0.15s;
+}
+
+.auth-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+/* Error / feedback text below auth inputs */
+.auth-error {
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+  min-height: 1em;
+  flex-basis: 100%; /* wraps to its own line */
+}
+
+/* Signed-in user email label */
+.auth-user-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Branch selector — reuses .select-input but smaller in the header */
+.auth-branch-select {
+  max-width: 180px;
+  font-size: var(--text-xs);
+  padding: var(--space-1) var(--space-3);
+}
+
+/* On narrow screens, collapse the auth bar below the logo row */
+@media (max-width: 600px) {
+  .app-header {
+    flex-wrap: wrap;
+  }
+
+  .auth-bar {
+    width: 100%;
+    margin-left: 0;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .auth-input {
+    width: 110px;
+  }
+}
+
+/* ── 18. Print Styles ──────────────────────────────────────── */
 @media print {
   body {
     background: #fff;

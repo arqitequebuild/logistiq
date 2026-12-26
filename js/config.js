@@ -45,3 +45,19 @@ export const SUPABASE_CDN =
  * Must match the table created by supabase/schema.sql.
  */
 export const ORDERS_TABLE = 'orders';
+
+/**
+ * Branch registry table (created by migration 002).
+ */
+export const BRANCHES_TABLE = 'branches';
+
+/**
+ * User ↔ branch membership table (created by migration 002).
+ */
+export const BRANCH_MEMBERS_TABLE = 'branch_members';
+
+/**
+ * Default branch ID used when Supabase is off (localStorage-only mode).
+ * Also the value stamped on orders migrated from the Brick 4 open pilot.
+ */
+export const DEFAULT_BRANCH_ID = 'demo';
