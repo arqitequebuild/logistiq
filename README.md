@@ -1,120 +1,36 @@
-# 📦 Logistiq
+# Logistiq — 3-in-1 Last-Mile Delivery Web App (PH)
 
-> Zero-upfront Philippine last-mile logistics orchestration for social sellers, online shops, and local provincial couriers.
+Ultra-lightweight, offline-first PWA designed for weak 3G/4G networks and budget Android/iOS phones in the Philippines. Powered by a single shareable delivery link (`/d/[id]`).
 
-**Stack:** Pure HTML5 · CSS3 · Vanilla JavaScript (ES modules) · No build step · No paid APIs
+## Architecture Highlights
+- **Zero Heavy Map SDKs:** No Google Maps JS SDK or Leaflet bundles. Uses zero-cost deep links (`google.com/maps/search/?api=1&query=LAT,LNG` and `waze.com/ul?ll=LAT,LNG&navigate=yes`).
+- **Zero Login Wall:** Buyers and riders open `/d/[id]` directly with zero signup.
+- **Zero-SDK Supabase REST + Storage Client:** Lightweight native `fetch` wrapper ([src/lib/supabase.ts](src/lib/supabase.ts)) avoids `@supabase/supabase-js` client bloat, with automatic `localStorage` fallback when env vars are unset or offline.
+- **Mandatory `< 70KB` Gate Photo Compression:** Client-side HTML5 `<canvas>` compressor ([src/lib/image-compress.ts](src/lib/image-compress.ts)) resizes phone camera photos to max `800px` width and iteratively compresses JPEG quality below `70KB` before upload.
+- **Offline-First Rider Profit Co-Pilot:** Persistent bottom drawer saved in `localStorage` calculating Net Profit (`₱`), Net `₱/km`, Haversine GPS distance estimation, and daily net earnings.
 
----
+## Quick Setup (₱0 Free Tier)
 
-## Roadmap
+1. **Install & run locally:**
+   ```bash
+   npm install
+   npm run dev
+   ```
+2. **Enable cross-device sync via Supabase:**
+   - Run [supabase_schema.sql](supabase_schema.sql) in **Supabase Dashboard → SQL Editor**.
+   - Copy [.env.example](.env.example) to `.env.local` and fill in:
+     - `NEXT_PUBLIC_SUPABASE_URL`
+     - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+     - *(Optional)* `GROQ_API_KEY` or `GEMINI_API_KEY` for `/api/parse-order` AI parsing (defaults to instant ₱0 regex/heuristic parser).
+3. **Deploy to Vercel:**
+   - Push to GitHub and import on Vercel (zero config required). Add the same env vars in **Vercel → Project Settings → Environment Variables**.
 
-| Brick | Focus | Status |
-|-------|-------|--------|
-| **1** | Clean project scaffold & core data schema | ✅ Done |
-| **2** | PH Address & Order Parser | 🔜 Next |
-| **3** | Buyer Confirmation Flow + OpenStreetMap Pin Drop | ⬜ Planned |
-| **4** | Supabase / Google Sheets sync + Rider View | ⬜ Planned |
+## Routes
+- `/` — **Seller Chat-to-Dispatch:** Paste messy Messenger/Viber orders, instant parse, generate copyable `/d/[id]` links + Messenger template, view recent deliveries.
+- `/d/[id]` — **Unified Buyer & Rider Link:**
+  - Defaults to **Buyer Pin Setup** when `awaiting_pin` (GPS + accuracy, manual coordinates/Maps link paste, `< 70KB` compressed gate photo, landmark note, "Copy Link for Rider").
+  - Defaults to sunlight-readable **Rider View** once pinned/landmarked (huge COD / PAID banner, Google Maps & Waze deep links, Call/SMS, zoomable gate photo, status actions, offline net profit drawer).
+- `/d/demo-pin` — Built-in sample preview.
+- `POST /api/parse-order` — Optional free-tier Groq/Gemini parser with instant heuristic fallback.
 
----
-
-## Brick 1 – What's here
-
-```
-logistiq/
-├── index.html          # Seller dashboard shell
-├── confirm.html        # Buyer order confirmation page
-├── css/
-│   └── styles.css      # Shared design tokens + dark-mode UI
-├── js/
-│   ├── schema.js       # Order object definition + STATUS enum
-│   ├── parser.js       # Stub parser (implemented in Brick 2)
-│   ├── state.js        # URL hash encoder/decoder + localStorage
-│   └── export.js       # CSV export + print manifest
-└── README.md
-```
-
----
-
-## Data Schema
-
-Every order in Logistiq conforms to this shape (defined in `js/schema.js`):
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | `string` | Auto-generated ID, format `lq_<ts>_<rand>` |
-| `buyerName` | `string` | Full name of the buyer |
-| `phone` | `string` | PH mobile number, normalized to `09XXXXXXXXX` |
-| `barangay` | `string` | Barangay name |
-| `purokSitio` | `string` | Purok, Sitio, or Street |
-| `landmark` | `string` | Human-readable landmark for the rider |
-| `codAmount` | `number` | Cash-on-delivery amount in PHP |
-| `items` | `string[]` | List of item descriptions |
-| `status` | `STATUS` | One of: `pending` `confirmed` `dispatched` `delivered` `rts` |
-| `lat` | `number\|null` | WGS-84 latitude (set in Brick 3) |
-| `lng` | `number\|null` | WGS-84 longitude (set in Brick 3) |
-| `createdAt` | `string` | ISO 8601 timestamp |
-
-### Status Flow
-
-```
-pending → confirmed → dispatched → delivered
-                                 ↘ rts
-```
-
----
-
-## Sharing Links (`#logistiq?`)
-
-Logistiq uses URL hash encoding to share orders with buyers — zero backend required.
-
-1. Seller parses an order → clicks "Generate Buyer Link"
-2. App encodes the order as base64 JSON into the URL hash: `confirm.html#logistiq?eyJpZCI6...`
-3. Buyer opens the link, verifies their details, clicks Confirm
-4. Buyer's browser encodes the updated order back into a new hash
-5. Buyer shares that link back to the seller (Messenger, Viber, SMS)
-
-No server, no account, no cost.
-
----
-
-## Running Locally
-
-**Option A – VS Code Live Server**
-1. Install the [Live Server extension](https://marketplace.visualstudio.com/items?itemName=ritwickdey.LiveServer)
-2. Right-click `index.html` → "Open with Live Server"
-
-**Option B – Python**
-```bash
-# Python 3
-python -m http.server 8080
-# then open http://localhost:8080
-```
-
-**Option C – Node (no build)**
-```bash
-npx serve .
-```
-
-> ⚠️ Open via `http://` not `file://` — ES modules require a server due to CORS.
-
----
-
-## Deploying
-
-This is a pure static site. Drop the folder into:
-
-- **Vercel** – `vercel deploy` or connect your GitHub repo. No config needed.
-- **Cloudflare Pages** – connect repo, build command: *(none)*, output dir: `/`
-
----
-
-## Brick 2 Preview – PH Address & Order Parser
-
-The next brick will fill in `js/parser.js` with:
-
-- Regex patterns for Philippine mobile numbers (09XX, +639XX formats)
-- Barangay/Purok/Sitio extraction with Tagalog/Visayan prefix variants (`Brgy`, `Bgy`, `Bgry`, `Purok`, `Prk`, `Sitio`)
-- COD amount extraction handling ₱, "php", "piso", plain numbers
-- Buyer name heuristics (first line, "Name:", "Pangalan:")
-- Item list extraction (lines that look like product descriptions)
-- A test harness with real-world messy order samples
+*(Legacy static migration files remain under `supabase/` for historical reference.)*
